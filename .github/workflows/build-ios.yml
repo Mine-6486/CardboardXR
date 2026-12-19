@@ -22,10 +22,21 @@ jobs:
 
       # Nainstaluje Unity 6000.6.0f1 s iOS modulem (verze i changeset se čtou z ProjectVersion.txt).
       - name: Install Unity
-        uses: buildalon/unity-setup@v1
-        with:
-          version-file: ProjectSettings/ProjectVersion.txt
-          build-targets: iOS
+        run: |
+          curl -fsSL https://public-cdn.cloud.unity3d.com/hub/prod/cli/install.sh | UNITY_CLI_CHANNEL=beta bash
+          for d in "$HOME/.local/bin" "$HOME/.unity/bin" "$HOME/.unity-cli/bin" /usr/local/bin; do
+            export PATH="$d:$PATH"; echo "$d" >> "$GITHUB_PATH"
+          done
+          unity --version
+          VERSION=$(grep 'm_EditorVersion:' ProjectSettings/ProjectVersion.txt | awk '{print $2}')
+          CHANGESET=$(grep -o '([a-f0-9]*)' ProjectSettings/ProjectVersion.txt | tr -d '()')
+          echo "Unity $VERSION ($CHANGESET)"
+          unity install "$VERSION" -c "$CHANGESET" -m ios
+          EDITOR=$(find /Applications/Unity -maxdepth 5 -path '*Unity.app/Contents/MacOS/Unity' | head -1)
+          echo "Editor: $EDITOR"
+          test -x "$EDITOR"
+          echo "UNITY_EDITOR_PATH=$EDITOR" >> "$GITHUB_ENV"
+          echo "UNITY_PROJECT_PATH=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
       - name: Activate Unity license
         uses: buildalon/activate-unity-license@v1
