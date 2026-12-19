@@ -50,12 +50,22 @@ jobs:
           echo "UNITY_EDITOR_PATH=$EDITOR" >> "$GITHUB_ENV"
           echo "UNITY_PROJECT_PATH=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
+      # Přímé volání licenčního klienta Unity, aby byl vidět celý výstup (i důvod případného selhání).
       - name: Activate Unity license
-        uses: buildalon/activate-unity-license@v1
-        with:
-          license: Personal
-          username: ${{ secrets.UNITY_EMAIL }}
-          password: ${{ secrets.UNITY_PASSWORD }}
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          LC="$(dirname "$UNITY_EDITOR_PATH")/../Helpers/UnityLicensingClient.app/Contents/MacOS/Unity.Licensing.Client"
+          test -x "$LC" || { echo "Licenční klient nenalezen: $LC"; exit 1; }
+          "$LC" --activate-all --include-personal --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" &
+          PID=$!
+          for i in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 5; done
+          if kill -0 $PID 2>/dev/null; then echo "Aktivace visí déle než 5 minut, ruším."; kill $PID; fi
+          wait $PID || true
+          echo "---- Licence po aktivaci:"
+          "$LC" --showEntitlements | tee entitlements.txt
+          grep -qi "no licenses were found" entitlements.txt && { echo "Licence se nepodařilo získat."; exit 1; } || true
 
       # Stejný krok jako v Tools/ios_build_and_run.sh: Unity vyexportuje projekt pro Xcode do Builds/iOS.
       - name: Unity export to Xcode project
