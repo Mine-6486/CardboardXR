@@ -1,0 +1,72 @@
+# Soubor ulož do repozitáře jako .github/workflows/build-ios.yml
+# Spouští se ručně: záložka Actions, Build iOS, Run workflow.
+# Výsledek: nepodepsané CardboardXR.ipa ke stažení (Artifacts), které podepíše AltStore.
+name: Build iOS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-iOS-${{ hashFiles('Packages/manifest.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: Library-iOS-
+
+      # Nainstaluje Unity 6000.6.0f1 s iOS modulem (verze i changeset se čtou z ProjectVersion.txt).
+      - name: Install Unity
+        uses: buildalon/unity-setup@v1
+        with:
+          version-file: ProjectSettings/ProjectVersion.txt
+          build-targets: iOS
+
+      - name: Activate Unity license
+        uses: buildalon/activate-unity-license@v1
+        with:
+          license: Personal
+          username: ${{ secrets.UNITY_EMAIL }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+
+      # Stejný krok jako v Tools/ios_build_and_run.sh: Unity vyexportuje projekt pro Xcode do Builds/iOS.
+      - name: Unity export to Xcode project
+        env:
+          CARDBOARDXR_BUNDLE_ID: com.example.cardboardxr
+        run: |
+          "$UNITY_EDITOR_PATH" -batchmode -quit -nographics \
+            -projectPath "$GITHUB_WORKSPACE" -buildTarget iOS \
+            -executeMethod ProjectBootstrap.StereoBuilder.BuildIos \
+            -logFile unity.log || { tail -n 80 unity.log; exit 1; }
+          grep -q "Build Succeeded" unity.log || { tail -n 80 unity.log; exit 1; }
+
+      # Nepodepsaný build. Podepíše ho až AltStore tvým Apple ID.
+      - name: Xcode build without signing
+        run: |
+          xcodebuild -project Builds/iOS/Unity-iPhone.xcodeproj \
+            -scheme Unity-iPhone -configuration Release -sdk iphoneos \
+            -derivedDataPath build/derived \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -n 40
+
+      - name: Make .ipa
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/derived/Build/Products/Release-iphoneos/*.app ipa/Payload/
+          cd ipa && zip -qry ../CardboardXR.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CardboardXR-ipa
+          path: CardboardXR.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: unity-log
+          path: unity.log
