@@ -32,9 +32,21 @@ jobs:
           CHANGESET=$(grep -o '([a-f0-9]*)' ProjectSettings/ProjectVersion.txt | tr -d '()')
           echo "Unity $VERSION ($CHANGESET)"
           unity install "$VERSION" -c "$CHANGESET" -m ios
-          EDITOR=$(find /Applications/Unity -maxdepth 5 -path '*Unity.app/Contents/MacOS/Unity' | head -1)
+          INSTALL_PATH=$(unity install-path 2>/dev/null | grep -o '/[^ "]*' | head -1 || true)
+          echo "Install path: $INSTALL_PATH"
+          EDITOR=""
+          for base in "$INSTALL_PATH" /Applications "$HOME/Applications" "$HOME/Unity" "$HOME/.unity" "$HOME/Library"; do
+            [ -n "$base" ] && [ -d "$base" ] || continue
+            EDITOR=$(find "$base" -maxdepth 7 -path '*Unity.app/Contents/MacOS/Unity' 2>/dev/null | head -1)
+            [ -n "$EDITOR" ] && break
+          done
+          if [ -z "$EDITOR" ]; then
+            echo "Editor nenalezen, vypisuji diagnostiku:"
+            unity editors -i || true
+            find / -maxdepth 8 -name 'Unity.app' -not -path '/System/*' 2>/dev/null | head -5
+            exit 1
+          fi
           echo "Editor: $EDITOR"
-          test -x "$EDITOR"
           echo "UNITY_EDITOR_PATH=$EDITOR" >> "$GITHUB_ENV"
           echo "UNITY_PROJECT_PATH=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
